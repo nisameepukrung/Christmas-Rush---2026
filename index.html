@@ -72,6 +72,7 @@ input:focus{outline:3px solid var(--gold);border-color:var(--pine2)}
 .row.me{background:#f2c14e55;border-radius:10px}
 #boardScr .wrap{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:24px;width:100%;max-width:1100px;align-items:start}
 #boardScr .card{max-width:none}
+#toGame[hidden]{display:none}
 #boardScr .row{font-size:18px}
 #qr{background:#fff;padding:16px;border-radius:18px;display:grid;place-items:center;color:var(--ink);font-size:13px;overflow-wrap:anywhere}
 @media(max-width:800px){#boardScr .wrap{grid-template-columns:minmax(0,1fr)}}
@@ -98,6 +99,7 @@ input:focus{outline:3px solid var(--gold);border-color:var(--pine2)}
     <div class="err" id="regErr" role="alert"></div>
     <button class="btn" id="regBtn" disabled>กำลังเตรียมเกม…</button>
     <p class="note">ข้อมูลใช้แสดงกระดานคะแนนของกิจกรรมนี้เท่านั้น และจะลบหลังจบงาน</p>
+    <button class="btn alt" type="button" id="toBoard" style="margin-top:12px">ดู Leaderboard</button>
   </form>
 </section>
 
@@ -145,14 +147,14 @@ input:focus{outline:3px solid var(--gold);border-color:var(--pine2)}
 </section>
 
 <section id="boardScr" class="scr">
-  <h1>กระดานคะแนนสด</h1>
+  <h1>Leaderboard : Christmas Rush - 2026</h1>
   <p class="sub" id="evName2"></p>
   <div class="wrap">
     <div class="card">
       <div class="lbhead" style="margin:0;border:0;padding:0 0 6px"><h2 style="margin:0">อันดับ</h2><span class="live">สด</span></div>
       <div id="bd"><p class="note">กำลังโหลดอันดับ…</p></div>
     </div>
-    <div><div id="qr"></div><p class="sub" style="margin-top:10px">สแกนเพื่อร่วมเล่น</p></div>
+    <div><div id="qr"></div><p class="sub" style="margin-top:10px">สแกนเพื่อร่วมเล่น</p><button class="btn" type="button" id="toGame" hidden>กลับหน้าเกม</button></div>
   </div>
 </section>
 
@@ -162,7 +164,8 @@ input:focus{outline:3px solid var(--gold);border-color:var(--pine2)}
 const CONFIG = {
   EVENT: "Christmas & Retail Employees' Day · 11 ธันวาคม 2026",
   SHEET_URL: "https://script.google.com/macros/s/AKfycbw6CFLv8x2XUouPLRa7Wvsca_53zYxGZYJLK4klYbETHxAZODKn28DOr_xlfGYnOFXs/exec",          // วางลิงก์ Web app ของ Google Apps Script ที่นี่ (ลงท้ายด้วย /exec) · เว้นว่าง = โหมดทดลอง
-  REFRESH_MS: 10000,         // ดึงอันดับใหม่ทุกกี่มิลลิวินาที (หน้าจอใหญ่ #board ใช้ครึ่งหนึ่ง)
+  REFRESH_MS: 60000,         // มือถือดึงอันดับใหม่ทุกกี่มิลลิวินาที (ห่างไว้ เพื่อรองรับคนจำนวนมาก)
+  BOARD_MS: 5000,            // จอใหญ่ #board ดึงอันดับใหม่ทุกกี่มิลลิวินาที
   ONE_TRY: true,             // true = 1 รหัสพนักงาน เล่นได้ 1 ครั้ง
   FIXED_COURSE: true,        // true = ทุกคนเจอเส้นทางเดียวกัน (ยุติธรรม) · false = สุ่มใหม่ทุกครั้ง
   TOP: 50,                   // จำนวนอันดับที่แสดง
@@ -189,6 +192,12 @@ const local = {
   get(){ try { return JSON.parse(localStorage.getItem(LS)) || []; } catch(e) { return []; } },
   set(a){ try { localStorage.setItem(LS, JSON.stringify(a)); } catch(e) {} }
 };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function req(url, opt, limit){          // fetch แบบมีเวลาจำกัด
+  const c = new AbortController(), t = setTimeout(() => c.abort(), limit || 30000);
+  try { const r = await fetch(url, {...opt, signal: c.signal}); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.json(); }
+  finally { clearTimeout(t); }
+}
 const Store = {
   cloud:false, myId:'',
   async init(){
@@ -200,23 +209,23 @@ const Store = {
     if (/docs\.google\.com/.test(u)) return bad('นี่คือลิงก์ของชีต ต้องใช้ลิงก์ Web app จาก Apps Script (ลงท้ายด้วย /exec)');
     if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(u)) return bad('ลิงก์ไม่ถูกรูปแบบ ต้องขึ้นต้น https://script.google.com/ และลงท้าย /exec');
     this.cloud = true;
-    try { await this.api({action: 'top', n: 1}); }
-    catch (e) { this.cloud = false; bad('เปิดลิงก์หลังบ้านไม่ได้ ตรวจ Deploy ว่า Who has access = Anyone และกด New version แล้ว'); }
+    try { await this.apiRetry({action: 'top', n: CONFIG.TOP}); }
+    catch (e) { bad('เปิดลิงก์หลังบ้านไม่ได้ ตรวจ Deploy ว่า Who has access = Anyone และกด New version แล้ว'); }
   },
   async api(params){
-    const r = await fetch(CONFIG.SHEET_URL.trim() + '?' + new URLSearchParams(params));
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    return r.json();
+    return req(CONFIG.SHEET_URL + '?' + new URLSearchParams(params));
+  },
+  async apiRetry(params){                     // ลองซ้ำ 3 ครั้ง
+    for (let i = 0; ; i++) { try { return await this.api(params); } catch(e) { if (i >= 2) throw e; await sleep((1500 + i * 2000) * (.6 + Math.random() * .8)); } }
   },
   async played(code){
     if (!CONFIG.ONE_TRY) return false;
-    if (this.cloud) return !!(await this.api({action: 'check', code})).played;
+    if (this.cloud) return !!(await this.apiRetry({action: 'check', code})).played;
     return local.get().some(r => r.code === code);
   },
   async submit(r){
     if (this.cloud) {
-      const res = await fetch(CONFIG.SHEET_URL.trim(), {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify(r)});
-      const j = await res.json();
+      const j = await req(CONFIG.SHEET_URL, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify(r)}, 45000);
       if (!j.ok) throw new Error(j.error || 'ส่งไม่สำเร็จ');
       this.myId = j.id; return;
     }
@@ -227,7 +236,8 @@ const Store = {
   listen(cb, every){
     if (this.cloud) {
       const f = async () => { try { cb((await this.api({action: 'top', n: CONFIG.TOP})).rows || []); } catch(e) { cb(null); } };
-      f(); setInterval(f, every); return;
+      const next = () => setTimeout(async () => { await f(); next(); }, every * (.85 + Math.random() * .3));   // เหลื่อมเวลากัน ไม่ให้ยิงพร้อมกัน
+      f(); next(); return;
     }
     const f = () => cb(local.get().sort((a, b) => a.rankKey - b.rankKey).slice(0, CONFIG.TOP));
     f(); addEventListener('lb-local', f); addEventListener('storage', f);
@@ -545,14 +555,20 @@ async function finish(ok){
   $('#resSub').textContent = vName(veh) + ' · ชน ' + G.crashes + ' ครั้ง' + (ok ? '' : ' · ระยะทางที่ไปได้');
   show('result');
   const err = $('#resErr');
+  let tried = 0;
   const send = async () => {
-    err.textContent = 'กำลังส่งคะแนน…';
-    try { await Store.submit(rec); err.textContent = ''; }
-    catch(e) {
-      if (e.message === 'played') { err.textContent = 'รหัสพนักงานนี้ส่งคะแนนไปแล้ว ระบบนับเฉพาะครั้งแรก'; return; }
-      err.textContent = 'ส่งคะแนนไม่สำเร็จ ';
-      const b = document.createElement('button'); b.className = 'btn alt'; b.textContent = 'ลองส่งอีกครั้ง'; b.onclick = send; err.append(b);
+    for (let i = 0; i < 8; i++) {
+      err.textContent = tried ? 'คนส่งคะแนนพร้อมกันเยอะ กำลังส่งใหม่ให้อัตโนมัติ อย่าปิดหน้านี้…' : 'กำลังส่งคะแนน… อย่าปิดหน้านี้';
+      try { await Store.submit(rec); err.textContent = ''; return; }
+      catch(e) {
+        if (e.message === 'played') { err.textContent = tried ? 'รหัสนี้มีคะแนนในระบบแล้ว ตรวจชื่อได้ที่อันดับ' : 'รหัสพนักงานนี้ส่งคะแนนไปแล้ว ระบบนับเฉพาะครั้งแรก'; return; }
+        if (/ไม่ถูกต้อง/.test(e.message)) { err.textContent = 'ระบบไม่รับคะแนน: ' + e.message; return; }   // ส่งซ้ำก็ไม่ผ่าน
+        tried++;
+        if (i < 7) await sleep(Math.min(20000, 2000 * 2 ** i) * (.6 + Math.random() * .8));
+      }
     }
+    err.textContent = 'ส่งคะแนนไม่สำเร็จ อย่าปิดหน้านี้ ';
+    const b = document.createElement('button'); b.className = 'btn alt'; b.textContent = 'ลองส่งอีกครั้ง'; b.onclick = send; err.append(b);
   };
   await send();
   startBoard($('#lb'), CONFIG.REFRESH_MS);
@@ -579,7 +595,7 @@ $('#regForm').addEventListener('submit', async e => {
   try { used = await Store.played(code); }
   catch(x) { err.textContent = 'เชื่อมต่อไม่ได้ ลองใหม่อีกครั้ง'; b.disabled = false; b.textContent = 'ถัดไป'; return; }
   b.disabled = false; b.textContent = 'ถัดไป';
-  if (used) { err.textContent = 'รหัสพนักงานนี้เล่นไปแล้ว ดูอันดับได้ที่จอกระดานคะแนน'; return; }
+  if (used) { err.textContent = 'รหัสพนักงานนี้เล่นไปแล้ว กดปุ่ม ดู Leaderboard เพื่อดูอันดับ'; return; }
   me = {name, code, email, dept};
   try { localStorage.setItem(LS + '_me', JSON.stringify(me)); } catch(x) {}
   show('pick');
@@ -610,10 +626,18 @@ $('#pickBtn').addEventListener('click', () => {
   tick();
 });
 
+const goHash = x => { history.replaceState(null, '', location.pathname + location.search + x); location.reload(); };
+$('#toBoard').addEventListener('click', () => goHash('#rank'));
+$('#toGame').addEventListener('click', () => goHash(''));
+addEventListener('hashchange', () => { if ($('#reg').classList.contains('on') || $('#boardScr').classList.contains('on')) location.reload(); });
+
 Store.init().then(() => {
   const b = $('#regBtn'); b.disabled = false; b.textContent = 'ถัดไป';
-  if (location.hash === '#board') {
-    show('boardScr'); startBoard($('#bd'), Math.round(CONFIG.REFRESH_MS / 2));
+  if (location.hash === '#board' || location.hash === '#rank') {   // #board = จอใหญ่ · #rank = มือถือ (ดึงห่างกว่า)
+    const phone = location.hash === '#rank';
+    document.title = 'Leaderboard : Christmas Rush - 2026';
+    $('#toGame').hidden = !phone;
+    show('boardScr'); startBoard($('#bd'), phone ? CONFIG.REFRESH_MS : CONFIG.BOARD_MS);
     const url = location.href.split('#')[0];
     loadScript('https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js')
       .then(() => new QRCode($('#qr'), {text: url, width: 220, height: 220}))
