@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>จุดจ่ายของ Christmas Rush</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f5f3;color:#13241c;font:17px/1.5 system-ui,"Leelawadee UI",sans-serif}
+header{background:#0f3d2e;color:#fff;padding:14px 16px;font-weight:700;font-size:19px}main{max-width:620px;margin:auto;padding:14px}
+.c{background:#fff;border:1px solid #d5e0da;border-radius:14px;padding:16px;margin-bottom:12px}
+input{width:100%;font:inherit;font-size:19px;padding:12px;border:1px solid #b9c8c0;border-radius:10px;margin:5px 0}
+button{width:100%;font:700 18px system-ui,sans-serif;border:0;border-radius:10px;padding:14px;background:#0f3d2e;color:#fff;margin-top:6px;cursor:pointer}
+button.r{background:#c21f33;font-size:21px}button:disabled{opacity:.5}
+.p{font-size:27px;font-weight:700}.g{color:#a87400}.s{color:#b3122a}.done{color:#c21f33;font-weight:700;font-size:19px}code{font-size:21px}#m{font-weight:700;min-height:26px}[hidden]{display:none}
+</style></head><body><header>จุดจ่ายของ Christmas Rush</header><main>
+<form id="lf" class="c"><input id="who" placeholder="ชื่อ Staff" maxlength="30" required><input id="pin" type="password" placeholder="PIN" autocomplete="off" required><button>เข้าใช้งาน</button></form>
+<div id="app" hidden><form id="sf" class="c"><input id="q" placeholder="Claim Code / รหัสพนักงาน / ชื่อ" autocomplete="off"><button id="sb">ค้นหา</button></form></div>
+<div id="m" role="status"></div><div id="o"></div></main>
+<script>
+(() => {
+const SHEET_URL = "https://script.google.com/macros/s/AKfycbw6CFLv8x2XUouPLRa7Wvsca_53zYxGZYJLK4klYbETHxAZODKn28DOr_xlfGYnOFXs/exec";
+const $ = i => document.getElementById(i), el = (t, c, x) => { const e = document.createElement(t); e.className = c || ''; if (x != null) e.textContent = x; return e; };
+let S = null; const E = {bad_pin: 'PIN ไม่ถูกต้อง หรือยังไม่ได้ตั้ง PIN', bad_staff: 'ใส่ชื่อ Staff', not_found: 'ไม่พบรหัสนี้', already: 'รับไปแล้ว ห้ามจ่ายซ้ำ'};
+async function api(o) {
+  for (let i = 0; ; i++) {
+    try { const r = await fetch(SHEET_URL, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify({...o, ...S})}); if (!r.ok) throw 0; return await r.json(); }
+    catch (e) { if (i >= 2) return {ok: false, error: 'เชื่อมต่อไม่ได้ ลองใหม่'}; await new Promise(r => setTimeout(r, 1500 * (i + 1))); }
+  }
+}
+const msg = t => $('m').textContent = t || '', err = x => E[x.error] || x.error;
+$('lf').onsubmit = async e => { e.preventDefault(); S = {staff: $('who').value.trim(), pin: $('pin').value}; msg('กำลังเข้าใช้งาน…'); const x = await api({action: 'staffFind', q: ''});
+  if (!x.ok) { msg(err(x)); S = null; return; } $('pin').value = ''; $('lf').hidden = true; $('app').hidden = false; msg('Staff: ' + S.staff); $('q').focus(); };
+async function find() {
+  $('sb').disabled = true; msg('กำลังค้นหา…'); const x = await api({action: 'staffFind', q: $('q').value}); $('sb').disabled = false; $('o').textContent = '';
+  if (!x.ok) { msg(err(x)); return; } msg(x.rows.length ? '' : 'ไม่พบข้อมูล');
+  x.rows.forEach(r => {
+    const c = el('div', 'c'); c.append(el('b', '', r.code + ' · ' + r.name), el('div', '', r.dept));
+    if (!r.claim) c.append(el('div', '', r.finished ? 'เล่นก่อนมีระบบรางวัล' : 'ไม่ถึงเส้นชัย ไม่มีสิทธิ์รับของ'));
+    else {
+      c.append(el('div', 'p ' + (r.prize === 'รางวัลใหญ่' ? 'g' : r.prize === 'รางวัลรอง' ? 's' : ''), r.prize), el('code', '', r.claim));
+      if (r.status === 'รับแล้ว') c.append(el('div', 'done', 'รับไปแล้ว ' + (r.at ? new Date(r.at).toLocaleTimeString('th-TH', {timeZone: 'Asia/Bangkok'}) : '') + ' โดย ' + r.staff));
+      else { const b = el('button', 'r', 'ยืนยันจ่ายของ'); b.onclick = async () => {
+        if (!confirm('ดูบัตรพนักงานแล้วใช่ไหม\n\n' + r.code + ' ' + r.name + '\n' + r.prize)) return;
+        b.disabled = true; msg('กำลังบันทึก…'); const y = await api({action: 'staffClaim', claim: r.claim}); const t = y.ok ? 'บันทึกแล้ว จ่าย ' + r.prize + ' ได้' : err(y) + (y.staff ? ' (โดย ' + y.staff + ')' : ''); await find(); msg(t); };
+        c.append(b); }
+    }
+    $('o').append(c);
+  });
+}
+$('sf').onsubmit = e => { e.preventDefault(); find(); };
+})();
+</script></body></html>

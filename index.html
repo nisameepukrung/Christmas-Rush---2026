@@ -84,7 +84,7 @@ input:focus{outline:3px solid var(--gold);border-color:var(--pine2)}
 <section id="reg" class="scr on">
   <h1>Christmas Rush</h1>
   <p class="sub" id="evName"></p>
-  <div id="demo" class="demo" hidden>โหมดทดลอง: คะแนนเก็บไว้ในเครื่องนี้เท่านั้น (ยังไม่ได้เชื่อมฐานข้อมูล)</div>
+  <div id="demo" class="demo" hidden>โหมดทดลอง: คะแนนเก็บไว้ในเครื่องนี้เท่านั้น และไม่มีรางวัล (ยังไม่ได้เชื่อม Google Sheet)</div>
   <form class="card" id="regForm" novalidate>
     <h2>ลงชื่อเข้าร่วมเกม</h2>
     <label for="fName">ชื่อ–นามสกุล</label>
@@ -98,7 +98,7 @@ input:focus{outline:3px solid var(--gold);border-color:var(--pine2)}
     <datalist id="deptList"></datalist>
     <div class="err" id="regErr" role="alert"></div>
     <button class="btn" id="regBtn" disabled>กำลังเตรียมเกม…</button>
-    <p class="note">ข้อมูลใช้แสดงกระดานคะแนนของกิจกรรมนี้เท่านั้น และจะลบหลังจบงาน</p>
+    <p class="note">ข้อมูลใช้จัดอันดับ แจกรางวัล และยืนยันการรับของในกิจกรรมนี้ กระดานคะแนนแสดงเฉพาะชื่อ แผนก และเวลา และจะลบข้อมูลหลังจบงาน</p>
     <button class="btn alt" type="button" id="toBoard" style="margin-top:12px">ดู Leaderboard</button>
   </form>
 </section>
@@ -113,11 +113,12 @@ input:focus{outline:3px solid var(--gold);border-color:var(--pine2)}
       <h2>วิธีเล่น</h2>
       <ul class="how">
         <li>แตะนิ้วค้างไว้บนจอ พาหนะจึงจะวิ่ง ปล่อยนิ้วแล้วพาหนะจะหยุด</li>
-        <li>ลากนิ้วซ้าย–ขวาเพื่อหลบเปลือกลูกอม ขนมหลากสี ถังขยะ ก้อนเมฆ และดาวตก</li>
+        <li>ลากนิ้วซ้าย–ขวาหลบตุ๊กตาหิมะหน้าดุ แท่งน้ำแข็ง ต้นคริสต์มาสล้ม ก้อนหิมะกลิ้ง และทหารไม้ ยิ่งใกล้เส้นชัยยิ่งเร็ว</li>
         <li>ถ้าชน พาหนะจะหายไป 5 วินาที แล้วกลับมาที่จุดเดิม</li>
-        <li>วงกลมสีทอง (สายฟ้า) = พุ่งเร็วขึ้น 10 วินาที</li>
-        <li>วงกลมสีม่วง (ผีน้อย) = เมื่อชน ให้แตะจอทันทีเพื่อหายตัวผ่านไป ไม่ต้องรอ 5 วินาที</li>
+        <li>จรวดประกายทอง = เร็วขึ้น 10 วินาที</li>
+        <li>โล่เกล็ดหิมะประกายทอง = ทะลุได้ทุกอย่าง 5 วินาที (ไม่เร่งความเร็ว)</li>
         <li>ต้องถึงเส้นชัยภายใน 10 นาที ใครเร็วที่สุดชนะ</li>
+        <li style="font-size:13px">ระวัง! จรวดบางอันไม่ได้ใจดีอย่างที่คิด</li>
       </ul>
     </div>
   </div>
@@ -131,7 +132,6 @@ input:focus{outline:3px solid var(--gold);border-color:var(--pine2)}
 <section id="game" class="scr">
   <canvas id="cv"></canvas>
   <div class="hud"><span class="pill" id="tm">00:00.0</span><div class="bar"><i id="pg"></i></div><span class="pill" id="itm"></span></div>
-  <div id="ask">ชนแล้ว! แตะเพื่อหายตัว</div>
   <div id="hint">แตะค้างไว้เพื่อวิ่ง · ลากซ้าย–ขวาเพื่อหลบ</div>
 </section>
 
@@ -158,6 +158,267 @@ input:focus{outline:3px solid var(--gold);border-color:var(--pine2)}
   </div>
 </section>
 
+
+<script>
+/* Christmas Mystery Gift : ส่วนเสริมของ index.html
+   ไม่มีการสุ่มรางวัลในไฟล์นี้ เซิร์ฟเวอร์เป็นผู้ตัดสินทั้งหมด */
+(() => {
+const LS = 'xmasrush2026_gift2';
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const get = () => { try { return JSON.parse(localStorage.getItem(LS)) || {}; } catch (e) { return {}; } };
+const put = o => { try { localStorage.setItem(LS, JSON.stringify(o)); } catch (e) {} };
+let cur = get(), busy = false, SHEET_URL = '';
+const newToken = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
+
+const MSG = {
+  not_open: 'เกมเปิดเวลา 14:00 น.', entry_closed: 'ปิดรับผู้เล่นใหม่แล้ว (15:50 น.)',
+  id_taken: 'รหัสพนักงานนี้ลงชื่อแล้วด้วยอีเมลอื่น ถ้าเป็นรหัสของคุณ กรุณาติดต่อ Staff',
+  too_many_tries: 'ลองหลายครั้งเกินไป รอ 10 นาที หรือติดต่อ Staff', bad_input: 'ข้อมูลไม่ถูกต้อง กรุณาตรวจอีกครั้ง',
+  already_played: 'รหัสพนักงานนี้เล่นไปแล้ว', bad_token: 'มีการเข้าใช้จากเครื่องอื่น กรุณาลงชื่อใหม่ด้วยรหัสและอีเมลเดิม',
+  gift_closed: 'ปิดเปิดกล่องของขวัญแล้ว (16:05 น.)', not_eligible: 'เฉพาะผู้ที่ถึงเส้นชัยเท่านั้น',
+  out_of_stock: 'ของรางวัลหมดชั่วคราว สิทธิ์ของคุณยังอยู่ กรุณาติดต่อ Staff',
+  play_ended: 'หมดเวลากิจกรรมแล้ว (16:00 น.)', invalid_result: 'ระบบไม่รับผลการแข่งขันนี้ กรุณาติดต่อ Staff',
+  not_started: 'ไม่พบเวลาเริ่มเล่นในระบบ กรุณาติดต่อ Staff', net: 'เชื่อมต่อไม่ได้ ลองใหม่อีกครั้ง'
+};
+const text = e => MSG[e] || MSG.net;
+
+async function post(body, tries = 3) {
+  for (let i = 0; ; i++) {
+    const c = new AbortController(), t = setTimeout(() => c.abort(), 45000);
+    try {
+      const r = await fetch(SHEET_URL, {method: 'POST', signal: c.signal, headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify(body)});
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json(); if (!j.ok && /lock|timed? ?out|Service/i.test(j.error || '')) throw new Error(j.error); return j;
+    } catch (e) {
+      if (i + 1 >= tries) return {ok: false, error: 'net'};
+      await wait(Math.min(15000, 1500 * 2 ** i) * (.6 + Math.random() * .8));
+    } finally { clearTimeout(t); }
+  }
+}
+
+/* ---------- หน้าจอ ---------- */
+const $ = s => document.querySelector(s);
+const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+const show = id => document.querySelectorAll('.scr').forEach(s => s.classList.toggle('on', s.id === id));
+const COLORS = {christmas: ['#d62839', '#17604a'], special: ['#b3122a', '#f2c14e'], golden: ['#f2c14e', '#fff3c4']};
+function giftSvg(tier) {
+  const [a, b] = COLORS[tier] || COLORS.christmas, n = 'http://www.w3.org/2000/svg';
+  const s = document.createElementNS(n, 'svg'); s.setAttribute('viewBox', '0 0 100 100'); s.setAttribute('aria-hidden', 'true');
+  const add = (t, o) => { const e = document.createElementNS(n, t); for (const k in o) e.setAttribute(k, o[k]); s.append(e); };
+  add('ellipse', {cx: 50, cy: 92, rx: 38, ry: 5, fill: '#0003'});
+  add('rect', {x: 16, y: 44, width: 68, height: 46, rx: 6, fill: a});
+  add('rect', {x: 11, y: 32, width: 78, height: 18, rx: 5, fill: a, stroke: '#0002', 'stroke-width': 2});
+  add('rect', {x: 43, y: 32, width: 14, height: 58, fill: b});
+  add('path', {d: 'M50 32C28 30 24 10 36 10c10 0 14 14 14 22zM50 32c22-2 26-22 14-22-10 0-14 14-14 22z', fill: 'none', stroke: b, 'stroke-width': 7, 'stroke-linejoin': 'round'});
+  return s;
+}
+const css = el('style', '', `
+#gift,#giftClaim{justify-content:flex-start}
+.gboxes{display:grid;grid-template-columns:minmax(0,1fr);width:100%;max-width:300px;margin-top:24px}
+.gbox{border:3px solid transparent;border-radius:20px;background:#ffffff1c;padding:12px 6px;cursor:pointer;min-height:110px}
+.gbox svg{width:100%;max-width:240px;display:block;margin:auto}
+.gbox:hover{background:#ffffff30}.gbox:focus-visible{outline:3px solid var(--gold)}
+.gbox.sel{border-color:var(--gold);animation:gshake .3s infinite alternate}
+.gbox:disabled{cursor:default}.gbox:disabled:not(.sel){opacity:.35}
+@keyframes gshake{from{transform:rotate(-4deg)}to{transform:rotate(4deg)}}
+#gift .err{color:var(--gold);text-align:center;font-size:16px}
+#giftClaim .card{text-align:center}
+#gImg svg,#gImg img{width:150px;height:150px;object-fit:contain}
+#gName{font-size:26px;margin:6px 0}
+#gCode{font:700 clamp(28px,9vw,40px)/1.2 ui-monospace,Consolas,monospace;letter-spacing:1px;background:#eef6f1;border:2px dashed var(--pine2);border-radius:14px;padding:12px 4px;margin:8px 0}
+#gStat{display:inline-block;border-radius:99px;padding:6px 18px;font-weight:700;background:var(--gold);color:var(--ink)}
+#gStat.done{background:#8a949b;color:#fff}
+#gWho{margin:10px 0}#gNote{font-weight:700;font-size:18px;margin:12px 0 0}
+#giftFx{position:fixed;inset:0;width:100%;height:100%;z-index:50;display:none;pointer-events:none}
+#giftFx.on{display:block}
+#giftBox{margin-top:14px}`);
+const sec = (id, ...kids) => { const s = el('section', 'scr'); s.id = id; s.append(...kids); return s; };
+let boxes, gErr;
+function build() {
+  document.head.append(css);
+  boxes = el('div', 'gboxes'); gErr = el('div', 'err'); gErr.setAttribute('role', 'alert');
+  for (let i = 1; i <= 1; i++) {                       // กล่องเดียว สุ่มล้วน ไม่มีการเลือก
+    const b = el('button', 'gbox'); b.type = 'button'; b.setAttribute('aria-label', 'Gift box ' + i);
+    b.append(giftSvg('christmas')); b.onclick = () => open(i, b); boxes.append(b);
+  }
+  const h = el('h1', '', 'Christmas Mystery Gift');
+  const sub = el('p', 'sub', 'You made it to the finish line! Tap to open your gift.');
+  const card = el('div', 'card');
+  const mk = (id, tag = 'div') => { const e = el(tag); e.id = id; return e; };
+  const back = el('button', 'btn alt', 'ดู Leaderboard'); back.type = 'button';
+  back.onclick = () => { history.replaceState(null, '', location.pathname + location.search + '#rank'); location.reload(); };
+  const ref = el('button', 'btn', 'อัปเดตสถานะ'); ref.type = 'button'; ref.id = 'gRef';
+  ref.onclick = async () => { ref.disabled = true; const r = await post({action: 'enter', code: gift.employee_id, email: cur.email || '', token: cur.token}); ref.disabled = false; if (r.ok && r.gift) showClaim(r.gift); };
+  card.append(mk('gImg'), mk('gName', 'h2'), el('div', '', 'CLAIM CODE'), mk('gCode'), mk('gWho'), mk('gStat'), mk('gNote', 'p'), ref, back);
+  const fx = el('canvas'); fx.id = 'giftFx';
+  document.body.append(sec('gift', h, sub, boxes, gErr), sec('giftClaim', el('h1', '', 'Christmas Mystery Gift'), card), fx);
+}
+function showBoxes() {
+  gErr.textContent = ''; busy = false;
+  boxes.querySelectorAll('.gbox').forEach(b => { b.disabled = false; b.classList.remove('sel'); });
+  show('gift');
+}
+function showClaim(c) {
+  const done = c.status === 'claimed', im = $('#gImg'); im.textContent = '';
+  if (/^https:\/\//.test(c.image || '')) {
+    const i = new Image(); i.alt = c.reward; i.onerror = () => { im.textContent = ''; im.append(giftSvg(c.tier)); }; i.src = c.image; im.append(i);
+  } else im.append(giftSvg(c.tier));
+  $('#gName').textContent = c.reward; $('#gCode').textContent = c.claim_code;
+  $('#gWho').textContent = c.name + ' · ' + c.employee_id;
+  $('#gStat').textContent = done ? 'Claimed' : 'Not Yet Claimed'; $('#gStat').classList.toggle('done', done);
+  gift = c; $('#gNote').textContent = done ? 'รับของรางวัลแล้ว รหัสนี้ใช้ซ้ำไม่ได้' : 'Please show this screen to Staff';
+  $('#gRef').style.display = done ? 'none' : '';
+  show('giftClaim');
+}
+let gift = null;
+function route() {
+  if (!gift) return false;
+  if (cur.opened === gift.claim_code) showClaim(gift); else showBoxes();
+  return true;
+}
+async function open(n, b) {
+  if (busy || !gift) return; busy = true;               // นับเฉพาะคลิกแรก · รางวัลถูกกำหนดที่เซิร์ฟเวอร์แล้ว
+  b.disabled = true; b.classList.add('sel');
+  const ac = audio(); await wait(700); b.classList.remove('sel');
+  cur.opened = gift.claim_code; put(cur);
+  await reveal(gift.tier, ac); showClaim(gift);
+}
+
+/* ---------- เอฟเฟกต์เปิดกล่อง ---------- */
+function audio() { try { const A = window.AudioContext || window.webkitAudioContext; return A ? new A() : null; } catch (e) { return null; } }
+function fanfare(ac) {
+  if (!ac) return;
+  try {
+    [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => {
+      const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + i * .18;
+      o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(.18, t); g.gain.exponentialRampToValueAtTime(.001, t + .5);
+      o.connect(g).connect(ac.destination); o.start(t); o.stop(t + .5);
+    });
+  } catch (e) {}
+}
+function reveal(tier, ac) {
+  const ms = tier === 'golden' ? 3000 : 2500;
+  if (tier === 'golden') fanfare(ac);
+  if (window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches) return wait(600);
+  const cv = $('#giftFx'), x = cv.getContext('2d'), W = cv.width = innerWidth, H = cv.height = innerHeight, R = Math.random;
+  cv.classList.add('on');
+  const P = [], burst = (cx, cy, n, cols, sp) => { for (let i = 0; i < n; i++) { const a = R() * 6.283, v = sp * (.3 + R()); P.push({x: cx, y: cy, vx: Math.cos(a) * v, vy: Math.sin(a) * v, g: 260, r: 3 + R() * 5, c: cols[i % cols.length], q: R() * 6, sq: i % 2}); } };
+  if (tier === 'christmas') for (let i = 0; i < 160; i++) P.push({x: R() * W, y: -R() * H, vx: (R() - .5) * 30, vy: 120 + R() * 220, g: 0, r: 2 + R() * 4, c: '#fff', q: R() * 6, star: i % 5 === 0});
+  if (tier === 'special') burst(W / 2, H / 2, 220, ['#d62839', '#f2c14e', '#ff6b6b', '#ffe08a'], 620);
+  let shot = 0, last = performance.now(); const t0 = last;
+  return new Promise(done => {
+    const step = () => {
+      const now = performance.now(), dt = Math.min(.05, Math.max(0, (now - last) / 1000)), t = now - t0; last = now;
+      x.clearRect(0, 0, W, H);
+      x.fillStyle = 'rgba(8,30,22,.82)'; x.fillRect(0, 0, W, H);
+      if (tier === 'golden') {
+        const g = x.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * .75), p = .75 + .25 * Math.sin(t / 130);
+        g.addColorStop(0, `rgba(255,244,190,${p})`); g.addColorStop(.5, `rgba(242,193,78,${p * .8})`); g.addColorStop(1, 'rgba(120,80,0,.5)');
+        x.fillStyle = g; x.fillRect(0, 0, W, H);
+        if (t > shot * 330 && shot < 8) { shot++; burst(W * (.15 + R() * .7), H * (.12 + R() * .5), 60, ['#fff', '#d62839', '#17604a', '#ff9f1c'], 320); }
+      }
+      for (const p of P) {
+        p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.q += dt * 6;
+        if (p.star) { x.globalAlpha = .5 + .5 * Math.sin(p.q); x.fillStyle = '#f2c14e'; x.fillRect(p.x - 1, p.y - 8, 2, 16); x.fillRect(p.x - 8, p.y - 1, 16, 2); x.globalAlpha = 1; continue; }
+        x.fillStyle = p.c;
+        if (p.sq) x.fillRect(p.x, p.y, p.r * 1.8, p.r * Math.abs(Math.cos(p.q)) * 1.8); else { x.beginPath(); x.arc(p.x, p.y, p.r, 0, 6.283); x.fill(); }
+      }
+      if (t < ms) requestAnimationFrame(step); else finish();
+    };
+    let ended = false;
+    const finish = () => { if (ended) return; ended = true; cv.classList.remove('on'); done(); };
+    setTimeout(finish, ms + 400);                        // สลับแอปกลางคัน ก็ไม่ค้าง
+    requestAnimationFrame(step);
+  });
+}
+
+/* ---------- จุดต่อกับเกม ---------- */
+window.Gift = {
+  on: false,
+  init(url) { SHEET_URL = url; this.on = true; build(); },
+  get token() { return cur.token; },
+  async register(m) {
+    if (cur.pending) await this.flush();
+    if (cur.code !== m.code || !cur.token) cur = {code: m.code, token: newToken()};
+    const r = await post({action: 'enter', code: m.code, email: m.email, token: cur.token});
+    if (!r.ok) return {error: text(r.error)};
+    put(cur);
+    if (r.state === 'new') return {go: true};
+    cur.done = true; cur.email = m.email; put(cur); gift = r.gift;
+    if (route()) return {handled: true};
+    return {error: r.finished ? text('already_played') : 'รหัสนี้เล่นไปแล้วและไม่ถึงเส้นชัย จึงไม่มีสิทธิ์รับของขวัญ'};
+  },
+  async start() { return null; },
+  finish(rec) { cur.pending = {...rec, token: cur.token}; put(cur); },          // กันปิดหน้าก่อนส่งเสร็จ
+  result(j) {
+    delete cur.pending; cur.done = true; put(cur); gift = j.gift || null;
+    if (!gift) return;
+    const host = $('#result .card'); let box = $('#giftBox'); if (!box) { box = el('div'); box.id = 'giftBox'; host.insertBefore(box, $('#resErr').nextSibling); }
+    box.textContent = ''; const b = el('button', 'btn', 'Open Christmas Mystery Gift'); b.type = 'button'; b.onclick = route; box.append(b);
+  },
+  async flush() {
+    if (!cur.pending) return null;
+    const r = await post(cur.pending, 8);
+    if (r.ok) { delete cur.pending; cur.done = true; put(cur); gift = r.gift || null; }
+    else if (r.error === 'played' || /ไม่ถูกต้อง/.test(r.error)) { delete cur.pending; put(cur); }
+    return r;
+  },
+  async resume() {                                        // รีเฟรชแล้วกลับมาที่เดิม
+    if (cur.pending) { const r = await this.flush(); if (r && r.ok && $('#reg').classList.contains('on')) route(); return; }
+    if (!cur.done || !cur.token) return;
+    const r = await post({action: 'enter', code: cur.code, email: cur.email || '', token: cur.token});
+    if (r.ok && r.gift && $('#reg').classList.contains('on')) { gift = r.gift; route(); }
+  }
+};
+})();
+
+</script>
+<style>#mus{position:fixed;left:10px;top:max(58px,calc(env(safe-area-inset-top) + 48px));z-index:45;width:44px;height:44px;border:0;border-radius:50%;background:#000a;color:#f2c14e;font:700 20px system-ui,sans-serif;cursor:pointer}#mus.off{color:#fff;opacity:.55;text-decoration:line-through}</style>
+<script>
+(() => {
+// ทำนองดั้งเดิม: Jingle Bells (1857), We Wish You a Merry Christmas, Deck the Halls · โน้ต:จังหวะ
+const JB = 'E5:1 E5:1 E5:2 E5:1 E5:1 E5:2 E5:1 G5:1 C5:1.5 D5:.5 E5:4 F5:1 F5:1 F5:1.5 F5:.5 F5:1 E5:1 E5:1 E5:.5 E5:.5 ';
+const SONGS = [
+  {bpm: 190, bar: 4, n: JB + 'E5:1 D5:1 D5:1 E5:1 D5:2 G5:2 ' + JB + 'G5:1 G5:1 F5:1 D5:1 C5:4', ch: 'C C C C F C G G C C C C F C G C'},
+  {bpm: 185, bar: 3, pick: 1, n: 'G4:1 C5:1 C5:.5 D5:.5 C5:.5 B4:.5 A4:1 A4:1 A4:1 D5:1 D5:.5 E5:.5 D5:.5 C5:.5 B4:1 G4:1 G4:1 E5:1 E5:.5 F5:.5 E5:.5 D5:.5 C5:1 A4:1 G4:.5 G4:.5 A4:1 D5:1 B4:1 C5:2', ch: 'C F D G C F G C'},
+  {bpm: 190, bar: 4, n: ('G5:1.5 F5:.5 E5:1 D5:1 C5:1 D5:1 E5:1 C5:1 D5:.5 E5:.5 F5:.5 D5:.5 E5:1.5 D5:.5 C5:1 B4:1 C5:2 ').repeat(2).trim(), ch: 'C C G C C C G C'}
+];
+const SEMI = {C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11}, hz = s => 440 * 2 ** ((SEMI[s[0]] + (+s[1] + 1) * 12 - 69) / 12);
+let ac = null, out = null, noise = null, tm = 0, si = 0, q = [], playing = false, off = false;
+try { off = localStorage.getItem('xmas_mute') === '1'; } catch (e) {}
+const tone = (f, t, d, v, type) => { const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + .008); g.gain.exponentialRampToValueAtTime(.0008, t + d); o.connect(g).connect(out); o.start(t); o.stop(t + d + .02); };
+const bell = (f, t, d) => { tone(f, t, Math.max(.35, d * 1.5), .2, 'sine'); tone(f * 2, t, .35, .07, 'sine'); tone(f * 4.07, t, .12, .03, 'sine'); };
+const jingle = (t, v) => { const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = noise; f.type = 'highpass'; f.frequency.value = 7000; g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.0008, t + .09); s.connect(f).connect(g).connect(out); s.start(t); s.stop(t + .1); };
+function song(i, t0) {                                      // คืน [เวลา, ฟังก์ชัน] เรียงเวลา และเวลาจบ
+  const S = SONGS[i], b = 60 / S.bpm, ev = []; let t = t0;
+  for (const x of S.n.split(' ')) { const [n, d] = x.split(':'), at = t; ev.push([at, () => bell(hz(n), at, d * b)]); t += d * b; }
+  S.ch.split(' ').forEach((c, k) => { for (let j = 0; j < S.bar; j++) { const at = t0 + ((S.pick || 0) + k * S.bar + j) * b; if (at >= t - .01) continue;
+    ev.push([at, () => { jingle(at, j ? .05 : .09); if (!j) tone(hz(c + '3'), at, b * 1.6, .22, 'triangle'); else tone(hz(c + '4') * (j % 2 ? 1 : 1.5), at, .18, .05, 'triangle'); }]); } });
+  return [ev.sort((a, z) => a[0] - z[0]), t];
+}
+let nextAt = 0;
+function tick() {
+  if (!ac || ac.state !== 'running') return;
+  while (nextAt < ac.currentTime + 1) { if (nextAt < ac.currentTime) nextAt = ac.currentTime + .1; const [e, end] = song(si, nextAt); q.push(...e); si = (si + 1) % SONGS.length; nextAt = end + .25; }
+  while (q.length && q[0][0] < ac.currentTime + .3) { const e = q.shift(); if (e[0] > ac.currentTime - .05) try { e[1](); } catch (x) {} }
+}
+const btn = document.createElement('button'); btn.id = 'mus'; btn.type = 'button'; btn.textContent = '♪'; btn.setAttribute('aria-label', 'เปิดหรือปิดเพลง');
+const vol = () => { btn.classList.toggle('off', off); btn.setAttribute('aria-pressed', String(!off)); if (out) out.gain.setTargetAtTime(off ? 0 : .5, ac.currentTime, .04); };
+function unlock() {                                         // มือถือให้เปิดเสียงได้ตอนผู้ใช้แตะเท่านั้น
+  if (!ac) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return; ac = new A(); out = ac.createGain(); out.gain.value = off ? 0 : .5; const lim = ac.createDynamicsCompressor(); out.connect(lim).connect(ac.destination); const n = ac.createBuffer(1, ac.sampleRate * .1, ac.sampleRate), d = n.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; noise = n; }
+  if (ac.state !== 'running' && !document.hidden) ac.resume().catch(() => {});
+}
+window.Music = {
+  start() { try { unlock(); if (!ac || playing) return; playing = true; si = 0; q = []; nextAt = ac.currentTime + .15; clearInterval(tm); tm = setInterval(tick, 80); } catch (e) {} },
+  stop() { playing = false; clearInterval(tm); q = []; },
+  song, SONGS, get state() { return {playing, off, ctx: ac && ac.state, out: out && out.gain.value}; }
+};
+btn.addEventListener('click', () => { off = !off; try { localStorage.setItem('xmas_mute', off ? '1' : '0'); } catch (e) {} unlock(); vol(); btn.blur(); });
+addEventListener('visibilitychange', () => { if (!ac) return; if (document.hidden) ac.suspend(); else if (playing) ac.resume().catch(() => {}); });
+addEventListener('pointerdown', () => { if (playing) try { unlock(); } catch (e) {} }, true);
+addEventListener('DOMContentLoaded', () => { document.body.append(btn); vol(); if (location.hash === '#board') btn.hidden = true; });
+})();
+</script>
 <script>
 {
 /* ====== ตั้งค่า (แก้ตรงนี้) ====== */
@@ -175,10 +436,12 @@ const CONFIG = {
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const LIMIT = 600000, LEN = 34000, BASE = 250, BOOST = 1.75, RESPAWN = 5;
-const VEH = [{id:'sleigh',n:'รถเลื่อนซานต้า'},{id:'tree',n:'ต้นคริสต์มาส'},{id:'gift',n:'กล่องของขวัญ'},{id:'deer',n:'กวางเรนเดียร์'},{id:'ginger',n:'ตุ๊กตาขนมปังขิง'}];
+const LIMIT = 600000, LEN = 40800, BASE = 250, BOOST = 1.75, RESPAWN = 5;
+const VEH = [{id:'sleigh',n:'รถเลื่อนซานต้า'},{id:'santa',n:'ซานตาคลอส'},{id:'gift',n:'กล่องของขวัญ'},{id:'deer',n:'กวางเรนเดียร์'},{id:'ginger',n:'ตุ๊กตาขนมปังขิง'}];
 const vName = id => (VEH.find(v => v.id === id) || {}).n || '';
-const OBS = {wrap:{w:26,h:12}, candy:{w:20,h:20}, trash:{w:20,h:24}, cloud:{w:44,h:18}, meteor:{w:15,h:15}};
+const OBS = {snowman:{w:22,h:20}, icicle:{w:32,h:16}, log:{w:42,h:14}, snowball:{w:22,h:20}, soldier:{w:15,h:20}};
+const RAMP = .2;   // ความเร็วเพิ่มตามระยะทาง สูงสุด 20%
+const SHIELD = 5, SHIELD_GAP = 3000;   // โล่ 5 วินาที · ห่างกันอย่างน้อยเท่านี้
 const TYPES = Object.keys(OBS);
 const LS = 'xmasrush2026';
 let me = null, veh = null;
@@ -209,6 +472,7 @@ const Store = {
     if (/docs\.google\.com/.test(u)) return bad('นี่คือลิงก์ของชีต ต้องใช้ลิงก์ Web app จาก Apps Script (ลงท้ายด้วย /exec)');
     if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(u)) return bad('ลิงก์ไม่ถูกรูปแบบ ต้องขึ้นต้น https://script.google.com/ และลงท้าย /exec');
     this.cloud = true;
+    if (window.Gift) Gift.init(u);
     try { await this.apiRetry({action: 'top', n: CONFIG.TOP}); }
     catch (e) { bad('เปิดลิงก์หลังบ้านไม่ได้ ตรวจ Deploy ว่า Who has access = Anyone และกด New version แล้ว'); }
   },
@@ -219,15 +483,15 @@ const Store = {
     for (let i = 0; ; i++) { try { return await this.api(params); } catch(e) { if (i >= 2) throw e; await sleep((1500 + i * 2000) * (.6 + Math.random() * .8)); } }
   },
   async played(code){
-    if (!CONFIG.ONE_TRY) return false;
+    if (!CONFIG.ONE_TRY || (this.cloud && window.Gift && Gift.on)) return false;   // Gift.register ตรวจให้แล้ว
     if (this.cloud) return !!(await this.apiRetry({action: 'check', code})).played;
     return local.get().some(r => r.code === code);
   },
   async submit(r){
     if (this.cloud) {
-      const j = await req(CONFIG.SHEET_URL, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify(r)}, 45000);
+      const j = await req(CONFIG.SHEET_URL, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify({...r, token: window.Gift && Gift.token})}, 45000);
       if (!j.ok) throw new Error(j.error || 'ส่งไม่สำเร็จ');
-      this.myId = j.id; return;
+      this.myId = j.id; if (window.Gift && Gift.on) Gift.result(j); return;
     }
     this.myId = 'L' + Date.now();
     const a = local.get(); a.push({...r, id: this.myId, ts: Date.now()}); local.set(a);
@@ -273,25 +537,42 @@ function drawVeh(c, id, t){
     c.fillStyle = '#f2c14e'; c.fillRect(-18, 0, 36, 3);
     circ(c, 0, -7, 9, '#7a4b2a'); circ(c, -3, -10, 3, '#9a6a40');
     star(c, 0, -17, 3.5, '#f2c14e');
-  } else if (id === 'tree') {
-    shadow(c, 24, 20);
-    c.fillStyle = '#6b3e1f'; c.fillRect(-4, 14, 8, 10);
-    tri(c, 0, -24, -16, -2, 16, -2, '#1f7a3d'); tri(c, 0, -13, -20, 8, 20, 8, '#22894a'); tri(c, 0, -2, -24, 18, 24, 18, '#1f7a3d');
-    [[-8, 12, '#d62839'], [9, 6, '#f2c14e'], [-5, -6, '#4cc9f0'], [7, 14, '#fff'], [3, -12, '#d62839']].forEach(o => circ(c, o[0], o[1], 2.6, o[2]));
-    star(c, 0, -26, 6, '#f2c14e');
+  } else if (id === 'santa') {
+    shadow(c, 27, 22);                     // ซานตาคลอสแบกถุงของขวัญ
+    c.fillStyle = '#16233a'; rr(c, -13, 18, 11, 9, 3); c.fill(); rr(c, 2, 18, 11, 9, 3); c.fill();
+    c.fillStyle = '#8a5a2b'; c.beginPath(); c.ellipse(19, 2, 12, 15, .25, 0, 6.2832); c.fill(); circ(c, 15, -12, 4, '#6e4520');
+    c.fillStyle = '#d3162b'; rr(c, -17, -6, 34, 27, 13); c.fill();
+    c.fillStyle = '#fff'; rr(c, -3, -4, 6, 24, 3); c.fill(); rr(c, -17, 16, 34, 6, 3); c.fill();
+    c.fillStyle = '#16233a'; c.fillRect(-17, 7, 34, 5); c.fillStyle = '#f2c14e'; rr(c, -5, 5, 10, 9, 2); c.fill(); c.fillStyle = '#16233a'; c.fillRect(-2, 8, 4, 3);
+    pline(c, [[-15, 0], [-21, 9]], 8, '#d3162b'); circ(c, -22, 12, 4.5, '#16233a'); pline(c, [[15, 0], [20, -6]], 8, '#d3162b'); circ(c, 20, -9, 4.5, '#16233a');
+    circ(c, 0, -15, 14, '#ffd9b8');
+    c.fillStyle = '#fff'; c.beginPath(); c.moveTo(-14, -15); c.quadraticCurveTo(-16, 2, 0, 5); c.quadraticCurveTo(16, 2, 14, -15); c.quadraticCurveTo(7, -9, 0, -11); c.quadraticCurveTo(-7, -9, -14, -15); c.fill();
+    c.fillStyle = '#c22a3a'; c.beginPath(); c.arc(0, -6, 3, 0, Math.PI); c.fill(); circ(c, -4, -10, 4, '#fff'); circ(c, 4, -10, 4, '#fff');
+    circ(c, 0, -13, 3, '#ff9a86'); circ(c, -8, -13, 2.6, '#ffb3a3'); circ(c, 8, -13, 2.6, '#ffb3a3');
+    circ(c, -5, -18.5, 2.4, '#16233a'); circ(c, 5, -18.5, 2.4, '#16233a'); circ(c, -4.3, -19.3, .9, '#fff'); circ(c, 5.7, -19.3, .9, '#fff');
+    c.fillStyle = '#d3162b'; c.beginPath(); c.moveTo(-14, -23); c.quadraticCurveTo(-8, -43, 8, -39); c.quadraticCurveTo(19, -37, 20, -26); c.quadraticCurveTo(13, -31, 14, -23); c.closePath(); c.fill();
+    c.fillStyle = '#fff'; rr(c, -16, -30, 32, 7, 3.5); c.fill(); circ(c, 20, -24, 5, '#fff');
   } else if (id === 'gift') {
     shadow(c, 23, 22);
     c.fillStyle = '#1f9e8f'; rr(c, -20, -15, 40, 37, 5); c.fill();
     c.fillStyle = '#d62839'; c.fillRect(-4, -15, 8, 37); c.fillRect(-20, -1, 40, 7);
     ell(c, -7, -18, 7, 4.5, -.5, '#d62839'); ell(c, 7, -18, 7, 4.5, .5, '#d62839'); circ(c, 0, -17, 3, '#a51c30');
   } else if (id === 'deer') {
-    shadow(c, 25, 18);
-    c.strokeStyle = '#5a3a1f'; c.lineWidth = 3; c.lineCap = 'round'; c.beginPath();
-    c.moveTo(-5, -23); c.lineTo(-13, -35); c.moveTo(-9, -29); c.lineTo(-17, -29); c.moveTo(5, -23); c.lineTo(13, -35); c.moveTo(9, -29); c.lineTo(17, -29); c.stroke();
-    ell(c, 0, 9, 14, 17, 0, '#8a5a34'); ell(c, 0, 13, 8, 9, 0, '#c79a6b');
-    ell(c, -11, -20, 5, 3, -.5, '#8a5a34'); ell(c, 11, -20, 5, 3, .5, '#8a5a34');
-    circ(c, 0, -15, 10, '#8a5a34'); circ(c, -4, -17, 1.8, '#111'); circ(c, 4, -17, 1.8, '#111');
-    c.save(); c.shadowColor = '#ff3b3b'; c.shadowBlur = 8 + Math.sin(t * 6) * 4; circ(c, 0, -8, 4.5, '#ff2d2d'); c.restore();
+    shadow(c, 27, 21);                     // กวางน้อยหัวโต ตาแป๋ว
+    circ(c, -9, 23, 5, '#6b3d1e'); circ(c, 9, 23, 5, '#6b3d1e');
+    c.fillStyle = '#b87443'; c.beginPath(); c.ellipse(0, 12, 15, 13, 0, 0, 6.2832); c.fill();
+    c.fillStyle = '#f7dfc1'; c.beginPath(); c.ellipse(0, 14, 9, 9, 0, 0, 6.2832); c.fill();
+    c.fillStyle = '#d3162b'; rr(c, -13, 0, 26, 7, 3.5); c.fill(); rr(c, 5, 3, 7, 15, 3); c.fill(); c.fillStyle = '#fff'; c.fillRect(5, 12, 7, 3);
+    for (const k of [-1, 1]) {
+      pline(c, [[k * 10, -27], [k * 14, -38], [k * 20, -43]], 4, '#7a4a25'); pline(c, [[k * 13, -35], [k * 21, -34]], 3.5, '#7a4a25');
+      c.fillStyle = '#b87443'; c.beginPath(); c.ellipse(k * 21, -18, 8, 5, k * -.35, 0, 6.2832); c.fill(); c.fillStyle = '#f5b7a6'; c.beginPath(); c.ellipse(k * 21, -18, 4.5, 2.6, k * -.35, 0, 6.2832); c.fill();
+    }
+    c.fillStyle = '#c9834f'; c.beginPath(); c.ellipse(0, -14, 19, 17.5, 0, 0, 6.2832); c.fill();
+    c.fillStyle = '#f7dfc1'; c.beginPath(); c.ellipse(0, -6, 11.5, 8, 0, 0, 6.2832); c.fill();
+    for (const k of [-1, 1]) { c.fillStyle = '#2a1a12'; c.beginPath(); c.ellipse(k * 8.5, -17, 4, 5, 0, 0, 6.2832); c.fill(); circ(c, k * 8.5 - 1.2, -19, 1.7, '#fff'); circ(c, k * 8.5 + 1.2, -15, .9, '#fff'); circ(c, k * 14, -10, 3, '#ff9d94'); }
+    circ(c, 0, -9, 4.8, '#ff2f3d'); circ(c, -1.5, -10.6, 1.5, '#ffc4c8');
+    c.strokeStyle = '#7a4a25'; c.lineWidth = 1.6; c.lineCap = 'round'; c.beginPath(); c.arc(-2.4, -3.6, 2.4, .2, 2.8); c.moveTo(4.8, -3.2); c.arc(2.4, -3.6, 2.4, .2, 2.8); c.stroke();
+    circ(c, -4, -29, 2.6, '#fff'); circ(c, 0, -31, 3, '#fff'); circ(c, 4, -29, 2.6, '#fff');
   } else {
     shadow(c, 25, 18);
     const b = '#b5672c';
@@ -304,70 +585,122 @@ function drawVeh(c, id, t){
   }
 }
 
-function drawObs(c, o, t){
-  if (o.type === 'wrap') {
-    c.rotate(Math.sin(t * 2 + o.ph) * .3);
-    const col = ['#ff6fb5', '#4cc9f0', '#f28c28'][Math.floor(o.ph * 10) % 3];
-    shadow(c, 12, 22);
-    tri(c, -26, -11, -26, 11, -9, 0, col); tri(c, 26, -11, 26, 11, 9, 0, col);
-    ell(c, 0, 0, 14, 10, 0, col);
-    c.strokeStyle = 'rgba(255,255,255,.8)'; c.lineWidth = 2; c.beginPath(); c.moveTo(-6, -8); c.lineTo(-2, 8); c.moveTo(2, -9); c.lineTo(6, 8); c.stroke();
-  } else if (o.type === 'candy') {
-    shadow(c, 20, 20);
-    const cols = ['#d62839', '#f2c14e', '#2e9e55', '#4cc9f0', '#ff6fb5', '#7b2ff7'];
-    for (let i = 0; i < 6; i++) { const a = i / 6 * 6.2832 + o.ph; circ(c, Math.cos(a) * 11, Math.sin(a) * 11, 7, cols[i]); circ(c, Math.cos(a) * 11 - 2, Math.sin(a) * 11 - 2, 2, 'rgba(255,255,255,.7)'); }
-    circ(c, 0, 0, 7, '#fff'); circ(c, 0, 0, 4, '#d62839');
-  } else if (o.type === 'trash') {
-    shadow(c, 25, 22);
-    c.fillStyle = '#5c6b73'; rr(c, -18, -18, 36, 42, 5); c.fill();
-    c.fillStyle = '#7d8e97'; [-9, 0, 9].forEach(x => c.fillRect(x - 2, -12, 4, 32));
-    c.fillStyle = '#3b474d'; rr(c, -21, -24, 42, 9, 3); c.fill();
-    circ(c, 6, -26, 5, '#e8e2cf'); circ(c, -5, -27, 4, '#c9d6a3');
-  } else if (o.type === 'cloud') {
-    shadow(c, 20, 40);
-    [[-28, 4, 13], [-11, -6, 17], [10, -5, 16], [28, 4, 12], [0, 6, 15]].forEach(p => circ(c, p[0], p[1] + 3, p[2], '#6f849c'));
-    [[-28, 2, 13], [-11, -8, 17], [10, -7, 16], [28, 2, 12], [0, 4, 15]].forEach(p => circ(c, p[0], p[1], p[2], '#9fb3c8'));
-    circ(c, -14, -12, 6, '#c3d2e0');
-  } else {
-    const dir = Math.sign(o.vx) || 1;
-    const g = c.createLinearGradient(0, 0, -dir * 14, -56);
-    g.addColorStop(0, 'rgba(255,140,40,.95)'); g.addColorStop(1, 'rgba(255,220,120,0)');
-    c.fillStyle = g; c.beginPath(); c.moveTo(-12, -2); c.lineTo(-dir * 16, -58); c.lineTo(12, -2); c.closePath(); c.fill();
-    c.save(); c.shadowColor = '#ff7b29'; c.shadowBlur = 14; circ(c, 0, 0, 14, '#e0621f'); c.restore();
-    circ(c, -4, -3, 3.5, '#a83f12'); circ(c, 5, 4, 2.5, '#a83f12'); circ(c, 4, -6, 2, '#f7a35c');
+const poly=(c,p,f)=>{c.fillStyle=f;c.beginPath();p.forEach((q,i)=>i?c.lineTo(q[0],q[1]):c.moveTo(q[0],q[1]));c.closePath();c.fill()};
+const pline=(c,p,w,s)=>{c.strokeStyle=s;c.lineWidth=w;c.lineCap='round';c.lineJoin='round';c.beginPath();p.forEach((q,i)=>i?c.lineTo(q[0],q[1]):c.moveTo(q[0],q[1]));c.stroke()};
+const INK = '#16233a';
+const ol = (c, w) => { c.lineWidth = w || 2.5; c.strokeStyle = INK; c.lineJoin = 'round'; c.stroke(); };
+const ball = (c, x, y, r, f) => { circ(c, x, y, r, f); ol(c); };
+const pol = (c, p, f) => { poly(c, p, f); ol(c, 2); };
+const NOBS = {
+  snowman(c, o, t){                       // ตุ๊กตาหิมะหน้าดุ โยกซ้าย-ขวา
+    shadow(c, 30, 30); c.save(); c.rotate(Math.sin(t * 4 + o.ph) * .06);
+    ball(c, 0, 12, 23, '#b9d3ea'); ball(c, 0, -20, 17, '#cfe3f3');
+    pline(c, [[-20, 6], [-36, -8]], 4, '#4a2c14'); pline(c, [[-36, -8], [-41, -6]], 3, '#4a2c14'); pline(c, [[-36, -8], [-38, -15]], 3, '#4a2c14');
+    pline(c, [[20, 6], [36, -8]], 4, '#4a2c14'); pline(c, [[36, -8], [41, -6]], 3, '#4a2c14'); pline(c, [[36, -8], [38, -15]], 3, '#4a2c14');
+    pline(c, [[-11, -29], [-3, -24]], 3.5, INK); pline(c, [[11, -29], [3, -24]], 3.5, INK);
+    circ(c, -6, -21, 3.4, '#ff2d2d'); circ(c, 6, -21, 3.4, '#ff2d2d'); circ(c, -6, -21, 1.3, '#fff'); circ(c, 6, -21, 1.3, '#fff');
+    poly(c, [[-2, -18], [12, -14], [-1, -14]], '#f07a1a');
+    pline(c, [[-9, -9], [-5, -12], [-2, -9], [2, -12], [5, -9], [9, -12]], 2.5, INK);
+    c.fillStyle = '#b5121f'; rr(c, -17, -7, 34, 8, 4); c.fill(); ol(c, 2); pol(c, [[6, 0], [15, 0], [17, 17], [8, 17]], '#b5121f');
+    circ(c, 0, 10, 2.6, INK); circ(c, 0, 20, 2.6, INK);
+    c.fillStyle = INK; c.fillRect(-18, -37, 36, 5); c.fillRect(-11, -55, 22, 19); c.fillStyle = '#b5121f'; c.fillRect(-11, -42, 22, 5);
+    circ(c, 9, -41, 3, '#1d8a4b'); c.restore();
+  },
+  icicle(c){                              // แท่งน้ำแข็งแหลมแทงขึ้นจากพื้น
+    shadow(c, 18, 40);
+    [[-27, 16, -16, 11], [27, 16, -20, 11], [-12, 19, -38, 12], [13, 19, -32, 12], [0, 22, -54, 13]].forEach(p => {
+      pol(c, [[p[0] - p[3], p[1]], [p[0] - 2, p[2]], [p[0] + p[3], p[1]]], '#4aa3df');
+      poly(c, [[p[0] - 2, p[2] + 6], [p[0] + p[3] - 3, p[1] - 1], [p[0] + 1, p[1] - 1]], '#1f6fb2');
+      pline(c, [[p[0] - p[3] + 6, p[1] - 5], [p[0] - 3, p[2] + 16]], 2, '#d9f1ff'); });
+    c.fillStyle = '#e9f4fc'; c.beginPath(); c.ellipse(0, 20, 40, 7, 0, 0, 6.2832); c.fill(); ol(c, 2);
+  },
+  log(c, o, t){                           // ต้นคริสต์มาสล้มขวางถนน ไฟประดับพันขาดลัดวงจร
+    shadow(c, 20, 52);
+    c.fillStyle = '#5b3517'; rr(c, 26, -7, 30, 17, 4); c.fill(); ol(c); ball(c, 55, 1, 8, '#c99660'); circ(c, 55, 1, 4, '#a8733e');
+    pol(c, [[34, -22], [34, 24], [8, 1]], '#0f4a2e'); pol(c, [[18, -20], [18, 22], [-16, 1]], '#146039'); pol(c, [[-2, -17], [-2, 19], [-38, 1]], '#0f4a2e'); pol(c, [[-22, -12], [-22, 14], [-56, 1]], '#146039');
+    pline(c, [[30, -16], [20, 2], [8, 14], [-4, 0], [-16, -10], [-28, 4], [-40, 0]], 2, '#111');
+    [[30, -16, '#ff3b3b'], [20, 2, '#ffd23b'], [8, 14, '#3bb0ff'], [-4, 0, '#ff3b3b'], [-16, -10, '#ffd23b'], [-28, 4, '#3bb0ff']].forEach((p, i) => circ(c, p[0], p[1], 3.6, Math.floor(t * 6 + i) % 3 ? p[2] : '#333'));
+    if (Math.floor(t * 9) % 3) { pline(c, [[-40, 0], [-47, -14], [-41, -15], [-50, -31]], 3, '#ffe34d'); pline(c, [[-40, 0], [-33, -16], [-39, -19], [-32, -32]], 2, '#ffe34d'); }
+  },
+  snowball(c, o, t){                      // ก้อนหิมะยักษ์กลิ้งขวางถนน มีกิ่งไม้กับของประดับติดมา
+    shadow(c, 25, 30); c.save(); c.rotate((o.vx > 0 ? 1 : -1) * t * 4);
+    pline(c, [[12, -16], [28, -28]], 5, '#4a2c14'); pline(c, [[21, -23], [28, -19]], 3, '#4a2c14'); pline(c, [[-15, 13], [-30, 20]], 5, '#4a2c14'); pline(c, [[-24, 17], [-25, 25]], 3, '#4a2c14');
+    ball(c, 0, 0, 25, '#a9c6e2'); c.save(); c.beginPath(); c.arc(0, 0, 23, 0, 6.2832); c.clip(); circ(c, -7, -8, 18, '#c8def0'); c.restore();
+    c.lineWidth = 3; c.strokeStyle = '#5f86ad'; c.beginPath(); c.arc(0, 0, 14, .3, 2.2); c.stroke(); c.beginPath(); c.arc(0, 0, 7, 3, 5.4); c.stroke();
+    pol(c, [[-2, -21], [8, -14], [-7, -11]], '#146039'); ball(c, 12, 9, 5, '#b5121f'); pline(c, [[-17, 0], [-9, 4], [-13, 10]], 2, '#5f86ad'); c.restore();
+    const d = o.vx > 0 ? -1 : 1; [[34, 14, 5], [42, 18, 4], [38, 6, 3]].forEach(p => { circ(c, d * p[0], p[1], p[2], '#8fb0cf'); });
+  },
+  soldier(c, o, t){                       // ทหารไม้นัทแคร็กเกอร์ถือดาบ เดินสวนเข้าหา
+    const k = Math.sin(t * 12 + o.ph) * 4; shadow(c, 33, 20);
+    c.fillStyle = INK; rr(c, -11, 16 + Math.max(0, k), 9, 16, 2); c.fill(); rr(c, 2, 16 + Math.max(0, -k), 9, 16, 2); c.fill();
+    c.fillStyle = '#b5121f'; rr(c, -15, -10, 30, 28, 4); c.fill(); ol(c); c.fillStyle = '#e8b53a'; c.fillRect(-14, 10, 28, 4); pline(c, [[-13, -8], [12, 10]], 4, '#fff');
+    [-4, 2].forEach(y => { circ(c, 6, y - 2, 2, '#e8b53a'); }); c.fillStyle = '#e8b53a'; rr(c, -20, -12, 9, 6, 2); c.fill(); rr(c, 11, -12, 9, 6, 2); c.fill();
+    c.fillStyle = '#e3b080'; rr(c, -12, -34, 24, 25, 5); c.fill(); ol(c, 2);
+    pline(c, [[-9, -29], [-3, -25]], 3, INK); pline(c, [[9, -29], [3, -25]], 3, INK); circ(c, -5, -23, 2.4, '#b5121f'); circ(c, 5, -23, 2.4, '#b5121f');
+    c.fillStyle = '#fff'; c.fillRect(-8, -18, 16, 8); ol(c, 1); for (let x = -8; x <= 8; x += 4) pline(c, [[x, -18], [x, -10]], 1, INK); pline(c, [[-8, -14], [8, -14]], 1, INK);
+    c.fillStyle = INK; rr(c, -14, -58, 28, 26, 5); c.fill(); c.fillStyle = '#e8b53a'; c.fillRect(-14, -38, 28, 5); poly(c, [[0, -54], [6, -47], [0, -41], [-6, -47]], '#e8b53a');
+    c.save(); c.translate(19, 2); c.rotate(.35 + k * .04); pline(c, [[0, 0], [0, 8]], 6, '#4a2c14'); pline(c, [[-7, 0], [7, 0]], 4, '#e8b53a'); pol(c, [[-4, -2], [-4, -36], [0, -46], [4, -36], [4, -2]], '#dfe8ef'); c.restore();
+    pline(c, [[-16, -6], [-22, 8]], 7, '#b5121f');
   }
-}
-
-function drawItem(c, kind){
-  c.save(); c.shadowColor = kind === 'boost' ? '#f2c14e' : '#a46bff'; c.shadowBlur = 14;
-  circ(c, 0, 0, 17, '#fff'); circ(c, 0, 0, 14, kind === 'boost' ? '#f2c14e' : '#7b2ff7'); c.restore();
-  if (kind === 'boost') {
-    c.fillStyle = '#d62839'; c.beginPath(); [[3, -11], [-7, 2], [-1, 2], [-4, 11], [7, -2], [1, -2]].forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.closePath(); c.fill();
-  } else {
-    c.fillStyle = '#fff'; c.beginPath(); c.arc(0, -2, 8, Math.PI, 0); c.lineTo(8, 9); c.lineTo(4, 6); c.lineTo(0, 9); c.lineTo(-4, 6); c.lineTo(-8, 9); c.closePath(); c.fill();
-    circ(c, -3, -3, 1.6, '#7b2ff7'); circ(c, 3, -3, 1.6, '#7b2ff7');
-  }
-}
+};
+// ตัวช่วย: ไม่มีวง ใช้ประกายทองระยิบระยับรอบตัวแทน
+const twinkle = (c, t) => { for (let i = 0; i < 5; i++) { const a = i * 1.2566 + t * .8, k = .45 + .55 * Math.abs(Math.sin(t * 3 + i * 1.7)), x = Math.cos(a) * 29, y = Math.sin(a) * 29, r = 7 * k; c.fillStyle = '#ffb703'; c.beginPath(); [[0, -r], [r * .25, -r * .25], [r, 0], [r * .25, r * .25], [0, r], [-r * .25, r * .25], [-r, 0], [-r * .25, -r * .25]].forEach((p, j) => j ? c.lineTo(x + p[0], y + p[1]) : c.moveTo(x + p[0], y + p[1])); c.fill(); } };
+const flake = (c, r, col, w) => { for (let i = 0; i < 3; i++) { const a = i * 1.0472 + .5236, x = Math.cos(a), y = Math.sin(a); pline(c, [[-x * r, -y * r], [x * r, y * r]], w, col); for (const s of [1, -1]) { const px = x * r * .6 * s, py = y * r * .6 * s; for (const d of [.7, -.7]) pline(c, [[px, py], [px + Math.cos(a + d) * r * .35 * s, py + Math.sin(a + d) * r * .35 * s]], w * .7, col); } } };
+const NITM = {
+  ice(c, t){ c.save(); c.rotate(Math.sin(t * 2) * .05); pol(c, [[0, -22], [20, -15], [18, 5], [0, 22], [-18, 5], [-20, -15]], '#8fc3e6'); poly(c, [[0, -17], [15, -12], [13, 3], [0, 16], [-13, 3], [-15, -12]], '#c9e6f7'); flake(c, 8, '#6fa9d2', 2); pline(c, [[-4, -21], [2, -9], [-5, -1], [4, 8], [-1, 20]], 2.2, '#1f4f78'); pline(c, [[2, -9], [12, -5]], 1.8, '#1f4f78'); pline(c, [[-5, -1], [-14, 2]], 1.8, '#1f4f78'); [-10, 0, 9].forEach((x, i) => poly(c, [[x - 4, 13 + (i % 2) * 4], [x + 4, 13 + (i % 2) * 4], [x, 28 + (i % 2) * 3]], '#a9d8f2')); c.restore(); },
+  shield(c, t){ twinkle(c, t); c.save(); c.shadowColor = '#ffd23b'; c.shadowBlur = 16; pol(c, [[0, -22], [20, -15], [18, 5], [0, 22], [-18, 5], [-20, -15]], '#f2c14e'); c.restore(); poly(c, [[0, -17], [15, -12], [13, 3], [0, 16], [-13, 3], [-15, -12]], '#1679c9'); c.save(); c.translate(0, -2); flake(c, 10, '#fff', 2.4); c.restore(); },
+  rocket(c, t){ twinkle(c, t); c.save(); c.shadowColor = '#ffd23b'; c.shadowBlur = 16; c.rotate(.4); const f = 4 * Math.sin(t * 20);
+    poly(c, [[-6, 14], [0, 28 + f], [6, 14]], '#ff8a1f'); poly(c, [[-3, 14], [0, 21 + f], [3, 14]], '#ffe34d'); pol(c, [[-8, 2], [-17, 15], [-7, 13]], '#146039'); pol(c, [[8, 2], [17, 15], [7, 13]], '#146039');
+    c.fillStyle = '#fff'; c.beginPath(); c.moveTo(0, -25); c.quadraticCurveTo(15, -7, 8, 15); c.lineTo(-8, 15); c.quadraticCurveTo(-15, -7, 0, -25); c.closePath(); c.fill(); c.save(); c.clip(); for (let y = -30; y < 24; y += 13) poly(c, [[-18, y + 8], [18, y - 4], [18, y + 2], [-18, y + 14]], '#d62839'); c.restore(); c.beginPath(); c.moveTo(0, -25); c.quadraticCurveTo(15, -7, 8, 15); c.lineTo(-8, 15); c.quadraticCurveTo(-15, -7, 0, -25); c.closePath(); ol(c, 2);
+    ball(c, 0, -4, 4.5, '#9fdcff'); c.restore(); }
+};
+function drawObs(c, o, t){ NOBS[o.type](c, o, t); }
+function drawItem(c, kind){ c.save(); (kind === 'boost' ? NITM.rocket : kind === 'ice' ? NITM.ice : NITM.shield)(c, performance.now() / 1000); c.restore(); }
 function pine(c){ tri(c, 0, -26, -16, 6, 16, 6, '#1d6b45'); tri(c, 0, -38, -11, -12, 11, -12, '#23804f'); tri(c, 0, -38, -5, -30, 5, -30, '#fff'); c.fillStyle = '#4a2c14'; c.fillRect(-3, 6, 6, 8); }
 
 /* ---------- เส้นทาง ---------- */
 function rng(seed){ return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 function buildCourse(){
   const r = rng(CONFIG.FIXED_COURSE ? 20261211 : Date.now());
-  const obs = [], items = [];
+  const obs = [], items = []; let lastShield = -SHIELD_GAP;
   let d = 900;
   while (d < LEN - 500) {
-    const n = r() < .38 ? 2 : 1, used = [];
+    const n = r() < .46 ? 2 : 1, used = [];
     for (let i = 0; i < n; i++) {
       const type = TYPES[Math.floor(r() * TYPES.length)];
       let x, k = 0;
       do { x = 45 + r() * 310; k++; } while (used.some(u => Math.abs(u - x) < 160) && k < 12);
       used.push(x);
-      const sp = type === 'cloud' ? 30 + r() * 40 : type === 'meteor' ? 40 + r() * 60 : 0;
+      const sp = type === 'snowball' ? 70 + r() * 70 : type === 'snowman' ? 22 + r() * 30 : type === 'soldier' ? 25 + r() * 45 : 0;
       obs.push({type, x, d, vx: sp * (r() < .5 ? -1 : 1), ph: r() * 6, gone: false});
     }
-    if (r() < .14) items.push({kind: r() < .55 ? 'boost' : 'ghost', x: 45 + r() * 310, d: d + 95, got: false});
-    d += 175 + r() * 170 - (d / LEN) * 70;
+    if (r() < .11) {
+      const it = {kind: r() < .55 ? 'boost' : 'shield', x: 45 + r() * 310, d: d + 95, got: false};
+      if (it.kind === 'boost') items.push(it);
+      else if (d - lastShield >= SHIELD_GAP) { items.push(it); lastShield = d; }
+    }
+    d += 190 + r() * 160 - (d / LEN) * 52;
+  }
+  // เคลียร์พื้นที่ แล้ววางฉากพิเศษ (ทหารไม้เดินสวนลงมา จึงเคลียร์ไกลกว่า)
+  const clear = (d, back, front) => {
+    for (let i = obs.length - 1; i >= 0; i--) if (obs[i].d > d - back && obs[i].d < d + (obs[i].type === 'soldier' ? front + 450 : front)) obs.splice(i, 1);
+    for (let i = items.length - 1; i >= 0; i--) if (Math.abs(items[i].d - d) < 260) items.splice(i, 1);
+  };
+  const still = (type, x, d) => obs.push({type, x, d, vx: 0, ph: 0, gone: false});
+  // จรวดลวง 2 อัน: ถนนโล่ง จรวดเด่นกลางทาง น่าเก็บ แต่ไม่บังคับ
+  for (const [f, x] of [[.34, 185], [.72, 215]]) {
+    const d = Math.round(LEN * f); clear(d, 300, 420);
+    items.push({kind: 'boost', trap: true, x, d, got: false});
+  }
+  // โล่น้ำแข็งลวง 2 อัน: ดูร้าวไม่น่าเก็บ อยู่ริมถนนโล่ง แต่ไม่เก็บ = ชน 100%
+  for (const [f, x] of [[.25, 70], [.80, 330]]) {
+    const d = Math.round(LEN * f); clear(d, 300, 480);
+    items.push({kind: 'ice', x, d, got: false, miss: false});
+  }
+  // จรวดจริงล่อคนโลภ 4 อัน: ชิดต้นคริสต์มาสล้ม เก็บได้ถ้าเล็งแม่น พลาดก็ชน
+  for (const [f, x, k] of [[.16, 170, 1], [.46, 235, -1], [.60, 150, 1], [.86, 245, -1]]) {
+    const d = Math.round(LEN * f); clear(d, 120, 120);
+    still('log', x, d); items.push({kind: 'boost', greed: true, x: x + (k > 0 ? 74 : -70), d, got: false});
   }
   return {obs, items};
 }
@@ -383,7 +716,7 @@ function startGame(){
   fit();
   const c = buildCourse();
   G = {start: performance.now(), last: performance.now(), t: 0, dist: 0, v: 0, x: 200, tx: 200, hold: false, key: false, ptrs: new Set(),
-       state: 'run', crashT: 0, askT: 0, inv: 0, boostT: 0, ghostT: 0, ghosts: 0, crashes: 0, obs: c.obs, items: c.items, hitObs: null, done: false, flash: null};
+       state: 'run', crashT: 0, inv: 0, boostT: 0, shieldT: 0, crashes: 0, obs: c.obs, items: c.items, hitObs: null, done: false, flash: null};
   snow = Array.from({length: 60}, () => ({x: Math.random() * W, y: Math.random() * H, r: 1 + Math.random() * 2.5, s: 20 + Math.random() * 40}));
   show('game');
   cancelAnimationFrame(raf); raf = requestAnimationFrame(loop);
@@ -401,7 +734,7 @@ function moveObs(dt){
     const dd = o.d - G.dist; if (dd > 1100 || dd < -200) continue;
     o.x += o.vx * dt;
     if (o.x < 40 || o.x > 360) { o.vx *= -1; o.x = Math.max(40, Math.min(360, o.x)); }
-    if (o.type === 'meteor') o.d -= 90 * dt;
+    if (o.type === 'soldier') o.d -= 70 * dt;
   }
 }
 function update(dt){
@@ -409,56 +742,56 @@ function update(dt){
   if (G.t >= LIMIT) { G.t = LIMIT; finish(false); return; }
   for (const f of snow) { f.y += (f.s + G.v * K * .5) * dt; if (f.y > H) { f.y = -5; f.x = Math.random() * W; } }
   if (G.flash) { G.flash.t -= dt; if (G.flash.t <= 0) G.flash = null; }
-  if (G.state === 'ask') { G.askT -= dt; if (G.askT <= 0) crash(); return; }
   moveObs(dt);
   if (G.state === 'crash') { G.crashT -= dt; if (G.crashT <= 0) { G.state = 'run'; G.inv = 1.5; } return; }
   if (keys.ArrowLeft) G.tx = Math.max(30, G.x - 60);
   if (keys.ArrowRight) G.tx = Math.min(370, G.x + 60);
-  const target = G.hold ? BASE * (G.boostT > 0 ? BOOST : 1) : 0;
+  const target = G.hold ? BASE * (1 + RAMP * G.dist / LEN) * (G.boostT > 0 ? BOOST : 1) : 0;
   G.v += (target - G.v) * Math.min(1, dt * (G.hold ? 2.5 : 5));
   G.dist = Math.min(LEN, G.dist + G.v * dt);
   const mx = 650 * dt; G.x += Math.max(-mx, Math.min(mx, G.tx - G.x));
   if (G.boostT > 0) G.boostT = Math.max(0, G.boostT - dt);
   if (G.inv > 0) G.inv -= dt;
-  if (G.ghostT > 0) G.ghostT -= dt;
-  for (const it of G.items) {
-    if (it.got || Math.abs(it.d - G.dist) > 28 || Math.abs(it.x - G.x) > 32) continue;
-    it.got = true;
-    if (it.kind === 'boost') { G.boostT = 10; G.flash = {txt: 'พุ่ง 10 วินาที!', t: 1.4}; }
-    else { G.ghosts = Math.min(3, G.ghosts + 1); G.flash = {txt: 'ได้พลังหายตัว!', t: 1.4}; }
+  if (G.shieldT > 0) { G.shieldT -= dt; if (G.shieldT <= 0) { G.shieldT = 0; G.inv = Math.max(G.inv, .8); } }   // หมดโล่กลางอุปสรรค ไม่ชนทันที
+  for (const it of G.items) if (it.kind === 'ice' && !it.got && !it.miss && G.dist > it.d + 28) {   // วิ่งผ่านโดยไม่เก็บ
+    it.miss = true;
+    for (const x of [40, 120, 200, 280, 360]) G.obs.push({type: 'icicle', x, d: G.dist + 300, vx: 0, ph: 0, trap: true, sure: true, gone: false});
+    G.flash = {txt: 'โล่น้ำแข็งน้อยใจ\nที่ไม่มีใครเก็บ', t: 3};
   }
-  if (G.inv <= 0 && G.ghostT <= 0) {
+  for (const it of G.items) {
+    if (it.got || Math.abs(it.d - G.dist) > 28 || Math.abs(it.x - G.x) > (it.greed ? 22 : 32)) continue;
+    it.got = true;
+    if (it.kind === 'ice') { G.shieldT = Math.max(G.shieldT, SHIELD); G.flash = {txt: 'รอดแล้ว! โล่ 5 วินาที', t: 1.6}; continue; }
+    if (it.trap) {
+      for (const x of [40, 120, 200, 280, 360]) G.obs.push({type: 'log', x, d: G.dist + 330, vx: 0, ph: 0, trap: true, gone: false});
+      G.boostT = 10; G.flash = {txt: 'ซานต้าบอกทางลัด\nแต่ลืมบอกว่าลัดไปไหน', t: 3.2}; continue;
+    }
+    if (it.kind === 'boost') { G.boostT = 10; G.flash = {txt: 'จรวด! เร็วขึ้น 10 วินาที', t: 1.4}; }
+    else { G.shieldT = SHIELD; G.flash = {txt: 'โล่ 5 วินาที ทะลุได้ทุกอย่าง!', t: 1.4}; }
+  }
+  {
+    const safe = G.inv > 0 || G.shieldT > 0;
     for (const o of G.obs) {
-      if (o.gone) continue;
+      if (o.gone || (safe && !o.sure)) continue;
       const dd = o.d - G.dist; if (dd > 60 || dd < -60) continue;
       const s = OBS[o.type];
-      if (Math.abs(o.x - G.x) < s.w + 14 && Math.abs(dd) < s.h + 16) { hit(o); break; }
+      if ((o.sure || Math.abs(o.x - G.x) < s.w + 14) && Math.abs(dd) < s.h + 16) { hit(o); break; }
     }
   }
   if (G.dist >= LEN) finish(true);
 }
-function hit(o){
-  G.hitObs = o; G.v = 0;
-  if (G.ghosts > 0) { G.state = 'ask'; G.askT = 1.6; $('#ask').classList.add('on'); }
-  else crash();
-}
+function hit(o){ G.hitObs = o; G.v = 0; crash(); }
 function crash(){
-  $('#ask').classList.remove('on');
   G.state = 'crash'; G.crashT = RESPAWN; G.crashes++; G.v = 0;
   if (G.hitObs) G.hitObs.gone = true;
+  if (G.hitObs && G.hitObs.trap) { G.boostT = 0; if (G.hitObs.sure) G.shieldT = 0; G.obs.forEach(o => { if (o.trap) o.gone = true; }); }
   G.dist = Math.max(0, G.dist - 25);
 }
-function useGhost(){
-  if (!G || G.state !== 'ask') return;
-  G.ghosts--; G.ghostT = 2.5; G.state = 'run'; $('#ask').classList.remove('on');
-  G.flash = {txt: 'หายตัว!', t: 1};
-}
-
 const wx = px => Math.max(30, Math.min(370, (px - OX) / K));
 cv.addEventListener('pointerdown', e => {
   if (!G || G.done) return; e.preventDefault();
   try { cv.setPointerCapture(e.pointerId); } catch(x) {}
-  G.ptrs.add(e.pointerId); G.hold = true; G.tx = wx(e.clientX); useGhost();
+  G.ptrs.add(e.pointerId); G.hold = true; G.tx = wx(e.clientX);
 });
 cv.addEventListener('pointermove', e => { if (G && G.ptrs.has(e.pointerId)) G.tx = wx(e.clientX); });
 const release = e => { if (!G) return; G.ptrs.delete(e.pointerId); G.hold = G.ptrs.size > 0 || G.key; };
@@ -467,7 +800,7 @@ cv.addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('keydown', e => {
   if (!G || G.done) return;
   keys[e.key] = true;
-  if (e.key === ' ' || e.key === 'ArrowUp') { e.preventDefault(); G.key = true; G.hold = true; useGhost(); }
+  if (e.key === ' ' || e.key === 'ArrowUp') { e.preventDefault(); G.key = true; G.hold = true; }
 });
 addEventListener('keyup', e => {
   keys[e.key] = false;
@@ -505,7 +838,7 @@ function render(){
   const fy = Y(LEN); if (fy > -60 && fy < HK + 60) finishLine(c, fy);
   for (const it of G.items) {
     if (it.got) continue; const y = Y(it.d); if (y < -40 || y > HK + 40) continue;
-    c.save(); c.translate(it.x, y); const p = 1 + Math.sin(t * 5 + it.d) * .08; c.scale(p, p); drawItem(c, it.kind); c.restore();
+    c.save(); c.translate(it.x, y); const p = (it.trap ? 1.25 : 1) + Math.sin(t * 5 + it.d) * .08; c.scale(p, p); drawItem(c, it.kind); c.restore();
   }
   for (const o of G.obs) {
     if (o.gone) continue; const y = Y(o.d); if (y < -70 || y > HK + 70) continue;
@@ -521,9 +854,8 @@ function render(){
     c.fillStyle = '#10231b'; c.font = '700 14px Mali, sans-serif'; c.fillText('รอกลับมาที่จุดเดิม', 0, 34);
   } else {
     if (G.boostT > 0) { const fl = c.createLinearGradient(0, 18, 0, 60); fl.addColorStop(0, '#ffdd55'); fl.addColorStop(1, 'rgba(255,90,40,0)'); c.fillStyle = fl; c.beginPath(); c.moveTo(-12, 20); c.lineTo(0, 46 + Math.random() * 16); c.lineTo(12, 20); c.closePath(); c.fill(); }
-    if (G.ghostT > 0) c.globalAlpha = .35;
-    else if (G.inv > 0 && Math.floor(t * 10) % 2) c.globalAlpha = .4;
-    if (G.state === 'ask') c.rotate(Math.sin(t * 40) * .08);
+    if (G.shieldT > 0 && (G.shieldT > 2 || Math.floor(t * 8) % 2)) { for (let i = 0; i < 6; i++) { const a = i * 1.0472 + t * 2.5; c.save(); c.translate(Math.cos(a) * 40, Math.sin(a) * 40); c.rotate(t * 2); c.shadowColor = '#1679c9'; c.shadowBlur = 8; flake(c, 10, '#1679c9', 3); c.restore(); } }
+    if (G.shieldT <= 0 && G.inv > 0 && Math.floor(t * 10) % 2) c.globalAlpha = .4;
     drawVeh(c, veh, t);
   }
   c.restore(); c.restore();
@@ -531,7 +863,7 @@ function render(){
   for (const f of snow) { c.beginPath(); c.arc(f.x, f.y, f.r, 0, 6.2832); c.fill(); }
   if (G.flash) {
     c.globalAlpha = Math.min(1, G.flash.t * 2); c.font = '700 26px Mali, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.lineWidth = 6; c.strokeStyle = '#10231b'; c.strokeText(G.flash.txt, W / 2, H * .3); c.fillStyle = '#f2c14e'; c.fillText(G.flash.txt, W / 2, H * .3);
+    c.lineWidth = 6; c.strokeStyle = '#10231b'; c.lineJoin = 'round'; c.fillStyle = '#f2c14e'; G.flash.txt.split('\n').forEach((l, i) => { c.strokeText(l, W / 2, H * .3 + i * 36); c.fillText(l, W / 2, H * .3 + i * 36); });
     c.globalAlpha = 1;
   }
 }
@@ -539,13 +871,14 @@ function hud(){
   const tm = $('#tm');
   tm.textContent = fmt(G.t); tm.classList.toggle('warn', LIMIT - G.t < 60000);
   $('#pg').style.width = (G.dist / LEN * 100).toFixed(1) + '%';
-  $('#itm').textContent = (G.boostT > 0 ? 'พุ่ง ' + Math.ceil(G.boostT) + ' วิ · ' : '') + 'หายตัว ×' + G.ghosts;
+  $('#itm').textContent = (G.boostT > 0 ? 'จรวด ' + Math.ceil(G.boostT) + ' วิ '  : '') + (G.shieldT > 0 ? 'โล่ ' + Math.ceil(G.shieldT) + ' วิ' : '');
+  $('#itm').style.visibility = $('#itm').textContent ? '' : 'hidden';
   $('#hint').style.opacity = (!G.hold && G.state === 'run') ? 1 : 0;
 }
 
 async function finish(ok){
   if (G.done) return;
-  G.done = true; cancelAnimationFrame(raf); $('#ask').classList.remove('on');
+  G.done = true; cancelAnimationFrame(raf); if (window.Music) Music.stop();
   const timeMs = ok ? Math.round(G.t) : LIMIT, progress = Math.min(1, G.dist / LEN);
   const rec = {name: me.name, code: me.code, email: me.email, dept: me.dept, vehicle: veh, timeMs, finished: ok,
                progress: Math.round(progress * 1000) / 1000, crashes: G.crashes,
@@ -554,6 +887,7 @@ async function finish(ok){
   $('#big').textContent = ok ? fmt(timeMs) : Math.round(progress * 100) + '%';
   $('#resSub').textContent = vName(veh) + ' · ชน ' + G.crashes + ' ครั้ง' + (ok ? '' : ' · ระยะทางที่ไปได้');
   show('result');
+  if (window.Gift && Gift.on) Gift.finish(rec);
   const err = $('#resErr');
   let tried = 0;
   const send = async () => {
@@ -591,6 +925,10 @@ $('#regForm').addEventListener('submit', async e => {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { err.textContent = 'กรุณากรอกอีเมลให้ถูกต้อง'; return; }
   if (!dept) { err.textContent = 'กรุณากรอกแผนก'; return; }
   const b = $('#regBtn'); b.disabled = true; b.textContent = 'กำลังตรวจสอบ…';
+  if (window.Gift && Gift.on) {                // Mystery Gift: ลงทะเบียนกลาง / กู้สิทธิ์เดิม
+    const g = await Gift.register({name, code, email, dept});
+    if (!g.go) { b.disabled = false; b.textContent = 'ถัดไป'; err.textContent = g.error || ''; return; }
+  }
   let used = false;
   try { used = await Store.played(code); }
   catch(x) { err.textContent = 'เชื่อมต่อไม่ได้ ลองใหม่อีกครั้ง'; b.disabled = false; b.textContent = 'ถัดไป'; return; }
@@ -614,8 +952,15 @@ VEH.forEach(v => {
   $('#vehGrid').append(b);
 });
 
-$('#pickBtn').addEventListener('click', () => {
+$('#pickBtn').addEventListener('click', async () => {
   if (!veh || !me) return;
+  if (window.Music) Music.start();
+  if (window.Gift && Gift.on) {                // Mystery Gift: ให้เซิร์ฟเวอร์จับเวลาเริ่ม
+    const pb = $('#pickBtn'); pb.disabled = true; pb.textContent = 'กำลังเตรียมเกม…';
+    const ge = await Gift.start();
+    pb.disabled = false; pb.textContent = ge ? ge + ' · แตะเพื่อลองใหม่' : 'เริ่มเกม';
+    if (ge) return;
+  }
   show('count');
   let n = 5; const el = $('#cnum');
   const tick = () => {
@@ -642,7 +987,7 @@ Store.init().then(() => {
     loadScript('https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js')
       .then(() => new QRCode($('#qr'), {text: url, width: 220, height: 220}))
       .catch(() => { $('#qr').textContent = url; });
-  }
+  } else if (window.Gift && Gift.on) Gift.resume();
 });
 }
 </script>
