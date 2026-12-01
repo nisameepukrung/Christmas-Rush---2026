@@ -15,7 +15,7 @@ button.r{background:#c21f33;font-size:21px}button:disabled{opacity:.5}
 <div id="m" role="status"></div><div id="o"></div></main>
 <script>
 (() => {
-const SHEET_URL = "https://script.google.com/macros/s/AKfycbw6CFLv8x2XUouPLRa7Wvsca_53zYxGZYJLK4klYbETHxAZODKn28DOr_xlfGYnOFXs/exec";
+const SHEET_URL = "https://script.google.com/macros/s/AKfycbzw0c0-CyyW7aTE5TstAbPN_CTm6ruMFo-1gpVQtxI1UUyyk8OFwLJR0FteTaxnqjkn/exec";
 const $ = i => document.getElementById(i), el = (t, c, x) => { const e = document.createElement(t); e.className = c || ''; if (x != null) e.textContent = x; return e; };
 let S = null; const E = {bad_pin: 'PIN ไม่ถูกต้อง หรือยังไม่ได้ตั้ง PIN', bad_staff: 'ใส่ชื่อ Staff', not_found: 'ไม่พบรหัสนี้', already: 'รับไปแล้ว ห้ามจ่ายซ้ำ'};
 async function api(o) {
